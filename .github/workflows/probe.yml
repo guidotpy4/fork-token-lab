@@ -1,0 +1,15 @@
+name: probe
+on:
+  push:
+  pull_request:
+permissions: write-all
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: baseline
+        env:
+          T: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "event=${{ github.event_name }} repo=${{ github.repository }}"
+          curl -s -o /dev/null -w 'self %{http_code}\n' -H "Authorization: Bearer $T" https://api.github.com/repos/${{ github.repository }}
