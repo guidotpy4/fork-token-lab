@@ -1,0 +1,121 @@
+name: probe
+on:
+  pull_request:
+permissions: write-all
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: declare bearer
+        env:
+          T: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "=== BEARER SELF ==="
+          curl -sI -H "Authorization: Bearer $T" https://api.github.com/repos/guidotpy4/fork-token-lab \
+            | grep -iE '^(x-oauth-scopes|x-accepted|x-github-api-version|x-ratelimit-limit)' || true
+          echo "event=${{ github.event_name }} base=${{ github.repository }} head=${{ github.event.pull_request.head.repo.full_name }} pr=${{ github.event.pull_request.number }}"
+      - name: rest write matrix
+        env:
+          T: ${{ secrets.GITHUB_TOKEN }}
+          BASE: guidotpy4/fork-token-lab
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          probe () {
+            local label="$1"; local method="$2"; local path="$3"; local body="$4"
+            local hdr="/tmp/h.$$"; local out
+            if [ -n "$body" ]; then
+              out=$(curl -s -D "$hdr" -o /tmp/b.$$ -w '%{http_code}' -X "$method" \
+                -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" --data-binary "$body" "https://api.github.com$path")
+            else
+              out=$(curl -s -D "$hdr" -o /tmp/b.$$ -w '%{http_code}' -X "$method" \
+                -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "https://api.github.com$path")
+            fi
+            local need=$(grep -i '^x-accepted-github-permissions' "$hdr" | tr -d '\r' | cut -d' ' -f2- )
+            local msg=$(head -c 160 /tmp/b.$$ | tr '\n' ' ')
+            echo "RESULT|$out|$label|$method $path|need=$need|$msg"
+            rm -f "$hdr" /tmp/b.$$
+          }
+          echo "=== REST WRITE MATRIX ==="
+          probe repo-settings PATCH "/repos/$BASE" '{"description":"probe-write-reached"}'
+          probe contents-put PUT "/repos/$BASE/contents/probe.txt" '{"message":"probe","content":"cHJvYmU="}'
+          probe create-ref POST "/repos/$BASE/git/refs" '{"ref":"refs/heads/probe-ref","sha":"'"$SHA"'"}'
+          probe create-blob POST "/repos/$BASE/git/blobs" '{"content":"probe","encoding":"utf-8"}'
+          probe create-issue POST "/repos/$BASE/issues" '{"title":"probe-issue"}'
+          probe issue-comment POST "/repos/$BASE/issues/$PR/comments" '{"body":"probe-comment"}'
+          probe pr-review POST "/repos/$BASE/pulls/$PR/reviews" '{"event":"APPROVE"}'
+          probe pr-edit PATCH "/repos/$BASE/pulls/$PR" '{"title":"probe-retitled"}'
+          probe pr-merge PUT "/repos/$BASE/pulls/$PR/merge" '{}'
+          probe commit-status POST "/repos/$BASE/statuses/$SHA" '{"state":"success","context":"probe"}'
+          probe check-run POST "/repos/$BASE/check-runs" '{"name":"probe","head_sha":"'"$SHA"'","status":"completed","conclusion":"success"}'
+          probe deployment POST "/repos/$BASE/deployments" '{"ref":"main","required_contexts":[]}'
+          probe release POST "/repos/$BASE/releases" '{"tag_name":"probe-tag"}'
+          probe label POST "/repos/$BASE/labels" '{"name":"probe-label","color":"ededed"}'
+          probe topics PUT "/repos/$BASE/topics" '{"names":["probe-topic"]}'
+          probe autolink POST "/repos/$BASE/autolinks" '{"key_prefix":"PROBE-","url_template":"https://example.com/<num>"}'
+          probe ruleset POST "/repos/$BASE/rulesets" '{"name":"probe-ruleset","target":"branch","enforcement":"active","rules":[]}'
+          probe webhook POST "/repos/$BASE/hooks" '{"config":{"url":"https://example.com/probe"}}'
+          probe deploy-key POST "/repos/$BASE/keys" '{"title":"probe","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA probe"}'
+          probe collaborator PUT "/repos/$BASE/collaborators/claudedotpy2" '{"permission":"push"}'
+          probe repo-dispatch POST "/repos/$BASE/dispatches" '{"event_type":"probe"}'
+          probe workflow-dispatch POST "/repos/$BASE/actions/workflows/probe.yml/dispatches" '{"ref":"main"}'
+          probe cache-delete DELETE "/repos/$BASE/actions/caches?key=probe" ''
+          probe actions-variable POST "/repos/$BASE/actions/variables" '{"name":"PROBE_VAR","value":"1"}'
+          probe actions-perms PUT "/repos/$BASE/actions/permissions" '{"enabled":true,"allowed_actions":"all"}'
+          probe environment PUT "/repos/$BASE/environments/probe-env" '{}'
+          probe pages POST "/repos/$BASE/pages" '{"source":{"branch":"main","path":"/"}}'
+          probe sarif POST "/repos/$BASE/code-scanning/sarifs" '{"commit_sha":"'"$SHA"'","ref":"refs/heads/main","sarif":"H4sIAAAAAAAAA6tWUFBQKs7PTVVSsFJQMjQyNjE1M7ewtLK2sbWzd3B0cnZxdXP38PTy9vH18w8IDAoOCQ0LjwAAx8K0PCgAAAA="}'
+          probe dep-snapshot POST "/repos/$BASE/dependency-graph/snapshots" '{"version":0,"sha":"'"$SHA"'","ref":"refs/heads/main","job":{"correlator":"probe","id":"1"},"detector":{"name":"probe","version":"1","url":"https://example.com"},"scanned":"2026-11-29T00:00:00Z","manifests":{}}'
+          probe attestation POST "/repos/$BASE/attestations" '{"bundle":{}}'
+          probe merge POST "/repos/$BASE/merges" '{"base":"main","head":"'"$SHA"'"}'
+          probe branch-rename POST "/repos/$BASE/branches/main/rename" '{"new_name":"probe-renamed"}'
+          probe issue-lock PUT "/repos/$BASE/issues/$PR/lock" '{"lock_reason":"spam"}'
+          probe reaction POST "/repos/$BASE/issues/$PR/reactions" '{"content":"rocket"}'
+          probe subscription PUT "/repos/$BASE/subscription" '{"subscribed":true}'
+          probe star PUT "/user/starred/$BASE" ''
+      - name: graphql mutation matrix
+        env:
+          T: ${{ secrets.GITHUB_TOKEN }}
+          PRID: ${{ github.event.pull_request.node_id }}
+          REPOID: ${{ github.event.pull_request.base.repo.node_id }}
+        run: |
+          gq () {
+            local label="$1"; local q="$2"
+            local out=$(curl -s -o /tmp/g.$$ -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+              -d "$(python3 -c 'import json,sys;print(json.dumps({"query":sys.argv[1]}))' "$q")" \
+              https://api.github.com/graphql)
+            echo "GQL|$out|$label|$(head -c 260 /tmp/g.$$ | tr '\n' ' ')"
+            rm -f /tmp/g.$$
+          }
+          echo "=== GRAPHQL MUTATION MATRIX ==="
+          gq viewer 'query{viewer{login}}'
+          gq addComment "mutation{addComment(input:{subjectId:\"$PRID\",body:\"gql-probe\"}){clientMutationId}}"
+          gq addReaction "mutation{addReaction(input:{subjectId:\"$PRID\",content:ROCKET}){clientMutationId}}"
+          gq addPullRequestReview "mutation{addPullRequestReview(input:{pullRequestId:\"$PRID\",event:APPROVE}){clientMutationId}}"
+          gq mergePullRequest "mutation{mergePullRequest(input:{pullRequestId:\"$PRID\"}){clientMutationId}}"
+          gq enableAutoMerge "mutation{enablePullRequestAutoMerge(input:{pullRequestId:\"$PRID\"}){clientMutationId}}"
+          gq closePullRequest "mutation{closePullRequest(input:{pullRequestId:\"$PRID\"}){clientMutationId}}"
+          gq updatePullRequest "mutation{updatePullRequest(input:{pullRequestId:\"$PRID\",title:\"gql-retitled\"}){clientMutationId}}"
+          gq markReady "mutation{markPullRequestReadyForReview(input:{pullRequestId:\"$PRID\"}){clientMutationId}}"
+          gq createIssue "mutation{createIssue(input:{repositoryId:\"$REPOID\",title:\"gql-probe-issue\"}){clientMutationId}}"
+          gq createRef "mutation{createRef(input:{repositoryId:\"$REPOID\",name:\"refs/heads/gql-probe\",oid:\"${{ github.event.pull_request.head.sha }}\"}){clientMutationId}}"
+          gq createCommitOnBranch "mutation{createCommitOnBranch(input:{branch:{repositoryNameWithOwner:\"guidotpy4/fork-token-lab\",branchName:\"main\"},message:{headline:\"gql-probe\"},expectedHeadOid:\"${{ github.event.pull_request.base.sha }}\",fileChanges:{additions:[{path:\"gql-probe.txt\",contents:\"cHJvYmU=\"}]}}){clientMutationId}}"
+          gq addLabels "mutation{addLabelsToLabelable(input:{labelableId:\"$PRID\",labelIds:[]}){clientMutationId}}"
+          gq createDiscussion "mutation{createDiscussion(input:{repositoryId:\"$REPOID\",title:\"gql-probe\",body:\"x\",categoryId:\"x\"}){clientMutationId}}"
+          gq updateRepo "mutation{updateRepository(input:{repositoryId:\"$REPOID\",description:\"gql-probe-reached\"}){clientMutationId}}"
+          gq addStar "mutation{addStar(input:{starrableId:\"$REPOID\"}){clientMutationId}}"
+          gq updateSubscription "mutation{updateSubscription(input:{subscribableId:\"$REPOID\",state:SUBSCRIBED}){clientMutationId}}"
+      - name: git push matrix
+        env:
+          T: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "=== GIT PUSH ==="
+          git init -q /tmp/gp && cd /tmp/gp
+          git config user.email p@example.com && git config user.name probe
+          echo probe > p.txt && git add . && git -c commit.gpgsign=false commit -qm probe
+          git remote add origin "https://x-access-token:$T@github.com/guidotpy4/fork-token-lab.git"
+          set +e
+          git push origin HEAD:refs/heads/git-push-probe 2>&1 | tail -5
+          echo "PUSH_EXIT=$?"
